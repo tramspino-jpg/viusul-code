@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Gemini Pro Editor - VS Code Style</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/editor/editor.main.min.css">
+    <style>
+        /* Giao diện Dark Mode kiểu VS Code */
+        :root { --bg-dark: #1e1e1e; --bg-header: #252526; --border: #333; --accent: #007acc; --text: #cccccc; }
+        body { margin: 0; display: flex; flex-direction: column; height: 100vh; font-family: 'Segoe UI', sans-serif; background: var(--bg-dark); color: var(--text); overflow: hidden; }
+        
+        /* Header */
+        header { height: 40px; background: var(--bg-header); display: flex; align-items: center; justify-content: space-between; padding: 0 15px; border-bottom: 1px solid var(--border); }
+        .logo { font-weight: bold; color: var(--accent); display: flex; align-items: center; gap: 10px; }
+        .toolbar { display: flex; gap: 10px; align-items: center; }
+        
+        /* Button Styles */
+        select, button { background: #3c3c3c; color: white; border: 1px solid #444; padding: 4px 10px; border-radius: 3px; outline: none; cursor: pointer; font-size: 13px; }
+        select:hover, button:hover { background: #505050; }
+        .btn-run { background: #238636; border-color: #2ea043; font-weight: bold; }
+        .btn-run:hover { background: #2ea043; }
+
+        /* Main Layout */
+        #main { display: flex; flex: 1; height: calc(100vh - 65px); }
+        #editor-wrapper { width: 50%; height: 100%; position: relative; border-right: 1px solid var(--border); }
+        #editor-container { width: 100%; height: 100%; }
+        #preview-wrapper { width: 50%; height: 100%; display: flex; flex-direction: column; }
+        
+        /* Preview & Console */
+        iframe { width: 100%; flex: 1; border: none; background: white; }
+        #console-output { height: 30%; background: #111; color: #0f0; padding: 10px; font-family: monospace; font-size: 13px; overflow-y: auto; border-top: 2px solid var(--border); display: none; }
+
+        /* Footer Status Bar */
+        footer { height: 25px; background: #007acc; color: white; display: flex; align-items: center; padding: 0 15px; font-size: 12px; justify-content: space-between; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo">
+        <span>🔹 VS CODE CLONE</span>
+    </div>
+    <div class="toolbar">
+        <select id="language-select" onchange="changeLanguage()">
+            <option value="html">HTML5 / JS / CSS</option>
+            <option value="python">Python (Giả lập)</option>
+            <option value="cpp">C++ (Giả lập)</option>
+            <option value="javascript">Node.js</option>
+        </select>
+        <button onclick="formatCode()">Format (Shift+Alt+F)</button>
+        <button onclick="saveFile()">Save (Ctrl+S)</button>
+        <button class="btn-run" onclick="runCode()">▶ Run Code</button>
+    </div>
+</header>
+
+<div id="main">
+    <div id="editor-wrapper">
+        <div id="editor-container"></div>
+    </div>
+    <div id="preview-wrapper">
+        <iframe id="preview"></iframe>
+        <div id="console-output"></div>
+    </div>
+</div>
+
+<footer>
+    <div id="cursor-position">Ln 1, Col 1</div>
+    <div id="lang-status">HTML</div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+<script src="https://unpkg.com/emmet-monaco-es/dist/emmet-monaco.min.js"></script>
+
+<script>
+    let editor;
+
+    require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' }});
+
+    require(['vs/editor/editor.main'], function() {
+        // 1. Kích hoạt Emmet
+        emmetMonaco.emmetHTML(monaco);
+
+        // 2. Tạo Editor
+        editor = monaco.editor.create(document.getElementById('editor-container'), {
+            value: `\n\n\n<h1>Hello World</h1>\n<p>Ấn Ctrl + S để lưu file</p>`,
+            language: 'html',
+            theme: 'vs-dark',
+            fontSize: 14,
+            automaticLayout: true,
+            minimap: { enabled: true }, // Hiện bản đồ code nhỏ bên phải
+            wordWrap: "on", // Tự động xuống dòng
+            formatOnPaste: true,
+            formatOnType: true
+        });
+
+        // 3. Cập nhật vị trí con trỏ (Status Bar)
+        editor.onDidChangeCursorPosition((e) => {
+            document.getElementById('cursor-position').innerText = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+        });
+
+        // 4. Đăng ký phím tắt tùy chỉnh (Custom Keybindings)
+        
+        // --- CTRL + S (Lưu File) ---
+        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, function() {
+            saveFile();
+        });
+
+        // --- CTRL + + (Phóng to chữ) ---
+        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Equal, function() {
+            editor.updateOptions({ fontSize: editor.getOption(monaco.editor.EditorOption.fontSize) + 1 });
+        });
+
+        // --- CTRL + - (Thu nhỏ chữ) ---
+        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Minus, function() {
+            editor.updateOptions({ fontSize: editor.getOption(monaco.editor.EditorOption.fontSize) - 1 });
+        });
+
+        // --- Tự động chạy khi gõ code HTML ---
+        editor.onDidChangeModelContent(() => {
+            if (document.getElementById('language-select').value === 'html') {
+                runCode();
+            }
+        });
+        
+        runCode(); // Chạy lần đầu
+    });
+
+    // --- Các hàm chức năng ---
+
+    function changeLanguage() {
+        const lang = document.getElementById('language-select').value;
+        const model = editor.getModel();
+        monaco.editor.setModelLanguage(model, lang === 'cpp' ? 'cpp' : (lang === 'python' ? 'python' : lang));
+        
+        document.getElementById('lang-status').innerText = lang.toUpperCase();
+
+        // Template mẫu cho từng ngôn ngữ
+        if(lang === 'python') editor.setValue("def hello():\n    print('Hello from Python')\n\nhello()");
+        else if(lang === 'cpp') editor.setValue("#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << \"Hello C++\";\n    return 0;\n}");
+        else if(lang === 'html') editor.setValue("<h1>Web Live Preview</h1>");
+    }
+
+    function formatCode() {
+        editor.getAction('editor.action.formatDocument').run();
+    }
+
+    function saveFile() {
+        const value = editor.getValue();
+        const lang = document.getElementById('language-select').value;
+        const ext = lang === 'python' ? 'py' : (lang === 'cpp' ? 'cpp' : 'html');
+        
+        const blob = new Blob([value], {type: "text/plain;charset=utf-8"});
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `code.${ext}`;
+        link.click();
+    }
+
+    function runCode() {
+        const code = editor.getValue();
+        const lang = document.getElementById('language-select').value;
+        const previewFrame = document.getElementById('preview');
+        const consoleDiv = document.getElementById('console-output');
+
+        if (lang === 'html') {
+            consoleDiv.style.display = 'none';
+            previewFrame.style.display = 'block';
+            const doc = previewFrame.contentWindow.document;
+            doc.open();
+            doc.write(code);
+            doc.close();
+        } else {
+            // Giả lập Console cho Python/C++
+            previewFrame.style.display = 'none';
+            consoleDiv.style.display = 'block';
+            consoleDiv.innerHTML = `> [System] Running ${lang.toUpperCase()} code...<br>> [System] Compiling...<br>--------------------------<br>`;
+            
+            // Logic giả lập đơn giản
+            if(code.includes("print") || code.includes("cout")) {
+                // Lấy nội dung trong dấu ngoặc kép đơn giản để giả vờ in ra
+                const matches = code.match(/["'](.*?)["']/); 
+                const output = matches ? matches[1] : "Program finished with exit code 0";
+                setTimeout(() => {
+                     consoleDiv.innerHTML += `<span style="color:white">${output}</span>`;
+                }, 500);
+            } else {
+                 setTimeout(() => {
+                     consoleDiv.innerHTML += `<span style="color:#aaa">Code executed successfully (No output detected).</span>`;
+                }, 500);
+            }
+        }
+    }
+</script>
+
+</body>
+</html>
